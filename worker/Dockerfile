@@ -15,6 +15,7 @@ RUN apt-get update \
     && useradd --create-home --uid 10002 workeruser
 
 COPY app ./app
+COPY semgrep-rules.yml ./semgrep-rules.yml
 USER 10002:10002
 EXPOSE 8081
 CMD ["sh", "-c", "uvicorn app.worker:app --host 0.0.0.0 --port ${WORKER_PORT:-8081}"]

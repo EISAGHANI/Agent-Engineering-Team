@@ -24,6 +24,12 @@ def test_run_returns_agent_reports_and_generated_files(monkeypatch, tmp_path) ->
             "qa": "Tests passed",
             "review": "Approved",
             "summary": "Done",
+            "security_scan": {
+                "status": "findings",
+                "findings": [],
+                "error": "",
+                "truncated": False,
+            },
         }
 
     monkeypatch.setattr(main, "run_engineering_crew", fake_run)
@@ -34,6 +40,7 @@ def test_run_returns_agent_reports_and_generated_files(monkeypatch, tmp_path) ->
     assert response.status_code == 200
     body = response.json()
     assert body["review"] == "Approved"
+    assert body["security_scan"]["status"] == "findings"
     assert body["files"] == {"app.py": "print('hello')"}
     assert list(tmp_path.iterdir()) == []
 

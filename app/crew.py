@@ -16,6 +16,7 @@ from app.worker_client import run_worker
 
 def run_engineering_crew(task_request: str, workspace: Path, settings: Settings) -> dict:
     workspace.mkdir(parents=True, exist_ok=True)
+    security_scan = {"status": "not_run", "findings": [], "error": ""}
     llm = LLM(
         model=settings.llm_model,
         base_url=settings.llm_base_url,
@@ -77,6 +78,7 @@ def run_engineering_crew(task_request: str, workspace: Path, settings: Settings)
     @tool("run_project_tests")
     def run_project_tests() -> str:
         """Run the fixed pytest suite in the isolated worker; do not run shell commands."""
+        nonlocal security_scan
         try:
             files = {
                 item.relative_to(workspace).as_posix(): item.read_text(encoding="utf-8")
@@ -86,9 +88,27 @@ def run_engineering_crew(task_request: str, workspace: Path, settings: Settings)
             if not files:
                 return "ERROR: no project files exist yet."
             result = run_worker(files, settings)
+            security_scan = result.security_scan.model_dump(mode="json")
+            scan_report = result.security_scan
+            scan_lines = [
+                (
+                    f"Semgrep status={scan_report.status}; files={scan_report.files_scanned}; "
+                    f"findings={len(scan_report.findings)}"
+                )
+            ]
+            if scan_report.error:
+                scan_lines.append(f"Semgrep error: {scan_report.error}")
+            if scan_report.truncated:
+                scan_lines.append("Semgrep findings are truncated to the first 100 results.")
+            scan_lines.extend(
+                f"{finding.severity} {finding.rule_id} {finding.path}:{finding.line}: "
+                f"{finding.message}"
+                for finding in scan_report.findings
+            )
             return (
                 f"passed={result.passed}; exit_code={result.exit_code}; "
-                f"timed_out={result.timed_out}\n{result.output}"
+                f"timed_out={result.timed_out}\n{result.output}\n"
+                + "\n".join(scan_lines)
             )
         except (OSError, httpx.HTTPError, RuntimeError, TimeoutError, ValueError) as exc:
             return f"ERROR: isolated test run failed: {exc}"
@@ -201,4 +221,5 @@ def run_engineering_crew(task_request: str, workspace: Path, settings: Settings)
         "qa": task_output(testing),
         "review": task_output(review),
         "summary": result.raw,
+        "security_scan": security_scan,
     }

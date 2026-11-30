@@ -4,7 +4,6 @@ import sys
 
 NETWORK_SYSCALLS = (
     "socket",
-    "socketpair",
     "connect",
     "bind",
     "listen",
@@ -70,19 +69,36 @@ def install_network_filter() -> None:
         library.seccomp_release(context)
 
 
-def main() -> None:
-    if sys.platform.startswith("linux"):
-        import resource
+def _set_test_resource_limits() -> None:
+    import resource
 
-        resource.setrlimit(resource.RLIMIT_CPU, (35, 40))
-        resource.setrlimit(resource.RLIMIT_FSIZE, (1_000_000, 1_000_000))
-        resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
-        resource.setrlimit(resource.RLIMIT_NPROC, (32, 32))
-        resource.setrlimit(resource.RLIMIT_AS, (512 * 1024 * 1024, 512 * 1024 * 1024))
+    resource.setrlimit(resource.RLIMIT_CPU, (35, 40))
+    resource.setrlimit(resource.RLIMIT_FSIZE, (1_000_000, 1_000_000))
+    resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
+    resource.setrlimit(resource.RLIMIT_NPROC, (32, 32))
+    resource.setrlimit(resource.RLIMIT_AS, (512 * 1024 * 1024, 512 * 1024 * 1024))
+
+
+def _set_scanner_output_limit() -> None:
+    import resource
+
+    resource.setrlimit(resource.RLIMIT_FSIZE, (1_000_000, 1_000_000))
+
+
+def main() -> None:
+    args = sys.argv[1:]
+    scanner_mode = bool(args and args[0] == "--semgrep")
+    if scanner_mode:
+        args = args[1:]
+    if sys.platform.startswith("linux"):
+        if scanner_mode:
+            _set_scanner_output_limit()
+        else:
+            _set_test_resource_limits()
         install_network_filter()
-    if len(sys.argv) < 2:
+    if not args:
         raise SystemExit("Expected a command after the network filter.")
-    os.execv(sys.argv[1], sys.argv[1:])
+    os.execv(args[0], args)
 
 
 if __name__ == "__main__":

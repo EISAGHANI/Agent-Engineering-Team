@@ -58,4 +58,5 @@ def test_four_agent_crew_is_built_with_scoped_tools(monkeypatch, tmp_path: Path)
         "qa": "output-2",
         "review": "output-3",
         "summary": "reviewed",
+        "security_scan": {"status": "not_run", "findings": [], "error": ""},
     }

@@ -62,6 +62,7 @@
         <section id="results" aria-live="polite">
           <details open><summary>Reviewer verdict</summary><pre id="review"></pre></details>
           <details><summary>QA report</summary><pre id="qa"></pre></details>
+          <details id="security-scan-panel"><summary>Semgrep security scan</summary><pre id="security-scan"></pre></details>
           <details><summary>Implementation summary</summary><pre id="implementation"></pre></details>
           <details><summary>Plan</summary><pre id="plan"></pre></details>
           <details id="diff-panel" hidden><summary>Project changes</summary><pre id="diff"></pre></details>
@@ -124,6 +125,35 @@
           generatedFiles = data.files || {};
           sourceRepository = data.source_repository || null;
           qaReport = data.qa || "";
+          const securityScan = data.security_scan;
+          if (securityScan) {
+            const scanLines = [
+              `Status: ${securityScan.status || "not reported"}`,
+              `Files scanned: ${securityScan.files_scanned ?? "not reported"}`
+            ];
+            if (securityScan.error) scanLines.push(`Scanner error: ${securityScan.error}`);
+            if (securityScan.truncated) scanLines.push("Findings truncated to the first 100 results.");
+            if (securityScan.findings?.length) {
+              scanLines.push("", ...securityScan.findings.map((finding) =>
+                `${finding.severity} ${finding.rule_id} · ${finding.path}:${finding.line}\n${finding.message}`
+              ));
+            } else if (securityScan.status === "passed") {
+              scanLines.push(securityScan.files_scanned
+                ? "No findings from the configured Semgrep rules."
+                : "No applicable source files were found.");
+            }
+            document.querySelector("#security-scan").textContent = scanLines.join("\n");
+            if (securityScan.status !== "not_run") {
+              qaReport += `\n\nSemgrep status: ${securityScan.status}`;
+              for (const finding of securityScan.findings || []) {
+                qaReport += `\n${finding.severity} ${finding.rule_id} ${finding.path}:${finding.line}: ${finding.message}`;
+              }
+              if (securityScan.truncated) qaReport += "\nSemgrep findings truncated to the first 100 results.";
+              if (securityScan.error) qaReport += `\nSemgrep error: ${securityScan.error}`;
+            }
+          } else {
+            document.querySelector("#security-scan").textContent = "Semgrep scan was not reported.";
+          }
           for (const key of ["review", "qa", "implementation", "plan"]) setText(`#${key}`, data[key]);
           document.querySelector("#diff").textContent = data.diff || "No project file changes.";
           document.querySelector("#diff-panel").hidden = !data.diff;

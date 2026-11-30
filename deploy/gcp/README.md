@@ -60,7 +60,7 @@ gcloud builds submit --tag $API_IMAGE --file Dockerfile .
 gcloud builds submit --tag $WORKER_IMAGE --file worker/Dockerfile .
 ```
 
-Edit `worker-job.yaml` and `service.yaml`: replace the project, region, bucket, and image placeholders; choose an OpenAI-compatible endpoint/model; confirm the secret names. To enable private GitHub imports and draft PRs, create and install a GitHub App with only Contents read/write and Pull requests read/write permissions, then add the App ID, installation ID, and Secret Manager key reference to the service container's environment. Keep those settings out of version control; see [GitHub App setup](../../docs/github-app.md). The default local Ollama endpoint is not reachable by Cloud Run. If the model provider charges for inference, that charge is separate from Cloud Run.
+Edit `worker-job.yaml` and `service.yaml`: replace the project, region, bucket, and image placeholders; choose an OpenAI-compatible endpoint/model; confirm the secret names. The worker image includes a pinned Semgrep CLI and a checked-in local ruleset, so analysis does not fetch rules or need worker egress. To enable private GitHub imports and draft PRs, create and install a GitHub App with only Contents read/write and Pull requests read/write permissions, then add the App ID, installation ID, and Secret Manager key reference to the service container's environment. Keep those settings out of version control; see [GitHub App setup](../../docs/github-app.md). The default local Ollama endpoint is not reachable by Cloud Run. If the model provider charges for inference, that charge is separate from Cloud Run.
 
 Deploy the Job before the service:
 

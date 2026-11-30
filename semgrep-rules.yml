@@ -1,0 +1,34 @@
+rules:
+  - id: agent-engineering.python.dynamic-code-execution
+    languages:
+      - python
+    message: Avoid eval/exec on data that could be influenced by users; it can execute arbitrary code.
+    severity: WARNING
+    metadata:
+      category: security
+      cwe: CWE-95
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: exec(...)
+
+  - id: agent-engineering.python.subprocess-shell-true
+    languages:
+      - python
+    message: Avoid shell=True with subprocess; untrusted arguments can lead to command injection.
+    severity: ERROR
+    metadata:
+      category: security
+      cwe: CWE-78
+    pattern: subprocess.$FUNC(..., shell=True, ...)
+
+  - id: agent-engineering.python.unsafe-pickle
+    languages:
+      - python
+    message: pickle can execute code while deserializing untrusted data; use a safe data format.
+    severity: ERROR
+    metadata:
+      category: security
+      cwe: CWE-502
+    pattern-either:
+      - pattern: pickle.load(...)
+      - pattern: pickle.loads(...)
