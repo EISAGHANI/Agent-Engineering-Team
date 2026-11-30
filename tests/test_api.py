@@ -1,3 +1,6 @@
+from io import BytesIO
+from zipfile import ZipFile
+
 from fastapi.testclient import TestClient
 
 from app import main
@@ -53,3 +56,27 @@ def test_run_hides_internal_error_details_and_logs_exception(
     assert "sensitive details" not in response.text
     assert "sensitive details" in caplog.text
     assert list(tmp_path.iterdir()) == []
+
+
+def test_archive_endpoint_returns_valid_project_zip() -> None:
+    response = TestClient(main.app).post(
+        "/api/archive",
+        json={"files": {"src/app.py": "print('hello')", "README.md": "# Demo"}},
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/zip"
+    assert 'attachment; filename="engineering-project.zip"' == response.headers[
+        "content-disposition"
+    ]
+    with ZipFile(BytesIO(response.content)) as archive:
+        assert archive.namelist() == ["src/app.py", "README.md"]
+        assert archive.read("src/app.py").decode() == "print('hello')"
+
+
+def test_archive_endpoint_rejects_traversal_paths() -> None:
+    response = TestClient(main.app).post(
+        "/api/archive", json={"files": {"../outside.txt": "not safe"}}
+    )
+
+    assert response.status_code == 400

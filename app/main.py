@@ -5,12 +5,13 @@ import uuid
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 
+from app.archives import create_project_archive
 from app.config import get_settings
 from app.crew import run_engineering_crew
 from app.files import validate_relative_path
-from app.schemas import RunRequest
+from app.schemas import ArchiveRequest, RunRequest
 
 app = FastAPI(
     title="Agent Engineering Team",
@@ -54,3 +55,16 @@ async def run_task(request: RunRequest) -> dict:
         raise HTTPException(
             status_code=502, detail="Engineering workflow failed."
         ) from None
+
+
+@app.post("/api/archive")
+def download_archive(request: ArchiveRequest) -> Response:
+    try:
+        archive = create_project_archive(request.files)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return Response(
+        content=archive,
+        media_type="application/zip",
+        headers={"Content-Disposition": 'attachment; filename="engineering-project.zip"'},
+    )

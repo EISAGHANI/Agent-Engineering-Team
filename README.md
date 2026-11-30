@@ -39,7 +39,7 @@ Requirements: Docker Desktop with Compose, Python 3.12 for local tests, and [Oll
 
    Open [http://localhost:8080](http://localhost:8080). The API documentation is at [http://localhost:8080/docs](http://localhost:8080/docs). Stop with `Ctrl+C`; remove containers with `docker compose down`.
 
-The UI accepts a focused software request, then displays each role's report and the generated files. The worker currently tests Python projects with pytest; it does not install generated dependencies or run user-selected commands.
+The UI accepts a focused software request, then displays each role's report and generated files. Use **Download project ZIP** to export a safe, bounded archive of the generated project. The worker currently tests Python projects with pytest; it does not install generated dependencies or run user-selected commands.
 
 ## Run checks locally
 
