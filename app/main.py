@@ -1,16 +1,19 @@
 import asyncio
+import difflib
 import logging
 import tempfile
 import uuid
 from pathlib import Path
+from typing import Annotated
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 
 from app.archives import create_project_archive
 from app.config import get_settings
 from app.crew import run_engineering_crew
 from app.files import validate_relative_path
+from app.project_archive import MAX_ARCHIVE_BYTES, extract_project_archive
 from app.schemas import ArchiveRequest, RunRequest
 
 app = FastAPI(
@@ -33,6 +36,26 @@ def health() -> dict[str, str]:
 
 @app.post("/api/run")
 async def run_task(request: RunRequest) -> dict:
+    return await _run_task(request.task)
+
+
+@app.post("/api/run-upload")
+async def run_uploaded_project(
+    task: Annotated[str, Form(min_length=10, max_length=12_000)],
+    project_zip: Annotated[UploadFile, File()],
+) -> dict:
+    if not project_zip.filename or not project_zip.filename.lower().endswith(".zip"):
+        raise HTTPException(status_code=400, detail="Upload a .zip project archive.")
+    archive_bytes = await project_zip.read(MAX_ARCHIVE_BYTES + 1)
+    if len(archive_bytes) > MAX_ARCHIVE_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"ZIP uploads may not exceed {MAX_ARCHIVE_BYTES} bytes.",
+        )
+    return await _run_task(task, archive_bytes)
+
+
+async def _run_task(task: str, archive_bytes: bytes | None = None) -> dict:
     settings = get_settings()
     run_id = uuid.uuid4().hex
     workspace_root = Path(settings.workspace_root)
@@ -40,8 +63,13 @@ async def run_task(request: RunRequest) -> dict:
         workspace_root.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=f"{run_id}-", dir=workspace_root) as temp_dir:
             workspace = Path(temp_dir)
+            original_files = (
+                extract_project_archive(archive_bytes, workspace)
+                if archive_bytes is not None
+                else {}
+            )
             result = await asyncio.to_thread(
-                run_engineering_crew, request.task, workspace, settings
+                run_engineering_crew, task, workspace, settings
             )
             files = {}
             for item in sorted(workspace.rglob("*")):
@@ -49,12 +77,33 @@ async def run_task(request: RunRequest) -> dict:
                     relative = item.relative_to(workspace).as_posix()
                     validate_relative_path(relative)
                     files[relative] = item.read_text(encoding="utf-8")
-            return {"run_id": run_id, **result, "files": files}
+            diff = _project_diff(original_files, files)
+            return {"run_id": run_id, **result, "files": files, "diff": diff}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception:
         logger.exception("Engineering workflow failed")
         raise HTTPException(
             status_code=502, detail="Engineering workflow failed."
         ) from None
+
+
+def _project_diff(original_files: dict[str, str], final_files: dict[str, str]) -> str:
+    diff_lines = []
+    for path in sorted(original_files.keys() | final_files.keys()):
+        before = original_files.get(path, "").splitlines(keepends=True)
+        after = final_files.get(path, "").splitlines(keepends=True)
+        if before == after:
+            continue
+        diff_lines.extend(
+            difflib.unified_diff(
+                before,
+                after,
+                fromfile=f"a/{path}" if path in original_files else "/dev/null",
+                tofile=f"b/{path}" if path in final_files else "/dev/null",
+            )
+        )
+    return "".join(diff_lines)
 
 
 @app.post("/api/archive")

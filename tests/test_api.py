@@ -1,5 +1,5 @@
 from io import BytesIO
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile
 
 from fastapi.testclient import TestClient
 
@@ -80,3 +80,58 @@ def test_archive_endpoint_rejects_traversal_paths() -> None:
     )
 
     assert response.status_code == 400
+
+
+def test_run_upload_edits_existing_project_and_returns_diff(
+    monkeypatch, tmp_path
+) -> None:
+    monkeypatch.setenv("WORKSPACE_ROOT", str(tmp_path))
+
+    def fake_run(task, workspace, settings):
+        source = workspace / "src" / "app.py"
+        assert source.read_text(encoding="utf-8") == "VALUE = 1\n"
+        source.write_text("VALUE = 2\n", encoding="utf-8")
+        return {
+            "plan": "Plan",
+            "implementation": "Updated existing module",
+            "qa": "Tests passed",
+            "review": "Approved",
+            "summary": "Done",
+        }
+
+    archive_buffer = BytesIO()
+    with ZipFile(archive_buffer, "w", compression=ZIP_DEFLATED) as archive:
+        archive.writestr("src/app.py", "VALUE = 1\n")
+        archive.writestr("README.md", "# Existing app\n")
+
+    monkeypatch.setattr(main, "run_engineering_crew", fake_run)
+    response = TestClient(main.app).post(
+        "/api/run-upload",
+        data={"task": "Change VALUE to two in the existing application."},
+        files={"project_zip": ("source.zip", archive_buffer.getvalue(), "application/zip")},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["files"]["src/app.py"] == "VALUE = 2\n"
+    assert body["files"]["README.md"] == "# Existing app\n"
+    assert "-VALUE = 1" in body["diff"]
+    assert "+VALUE = 2" in body["diff"]
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_run_upload_rejects_archives_containing_secrets(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("WORKSPACE_ROOT", str(tmp_path))
+    archive_buffer = BytesIO()
+    with ZipFile(archive_buffer, "w") as archive:
+        archive.writestr(".env", "API_KEY=not-for-agents")
+
+    response = TestClient(main.app).post(
+        "/api/run-upload",
+        data={"task": "Change a setting in the uploaded source project."},
+        files={"project_zip": ("source.zip", archive_buffer.getvalue(), "application/zip")},
+    )
+
+    assert response.status_code == 400
+    assert "sensitive file path" in response.json()["detail"]
+    assert list(tmp_path.iterdir()) == []

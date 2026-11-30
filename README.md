@@ -6,6 +6,7 @@ A runnable MVP for a four-agent software workflow: Planner/Requirements, Softwar
 
 - CrewAI agents run sequentially and share a scoped, temporary project workspace.
 - The Engineer can write bounded text files only; traversal paths and common secret paths are rejected.
+- Upload an existing `.zip` source project with a task to have the Engineer inspect and modify its files in place. The upload is limited to 10 MB compressed, 100 files, and 2 MB of UTF-8 text; `.git`, dependency/build/cache folders are skipped, and common secret files and symlinks are rejected. The workspace is temporary and the API returns the resulting project, a diff, and a ZIP download. Repository files are treated as untrusted input; do not include private source or secrets.
 - QA has one tool: run `pytest -q` in the isolated worker. It cannot ask the worker to execute arbitrary shell commands.
 - In local Compose, the Linux test process runs with network syscalls denied by seccomp, sanitized environment variables, CPU/file-size/file-descriptor limits, and container-level CPU, memory, process, and wall-clock limits. The GCP job uses Cloud Run sandboxes to execute generated tests with outbound networking blocked and without access to parent environment variables or metadata credentials.
 - Docker Compose runs the API and worker as non-root, drops Linux capabilities, keeps the worker on an internal network, and does not mount the Docker socket or use privileged mode.

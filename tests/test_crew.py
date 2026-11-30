@@ -29,7 +29,9 @@ def test_four_agent_crew_is_built_with_scoped_tools(monkeypatch, tmp_path: Path)
                 "Code Reviewer",
             ]
             assert {tool.name for tool in agents[1].kwargs["tools"]} == {
-                "write_project_file"
+                "list_project_files",
+                "read_project_file",
+                "write_project_file",
             }
             assert {tool.name for tool in agents[2].kwargs["tools"]} == {
                 "run_project_tests"

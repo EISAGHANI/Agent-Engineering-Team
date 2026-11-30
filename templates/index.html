@@ -21,6 +21,7 @@
       .panel { padding: 22px; }
       label { display: block; margin-bottom: 10px; font-weight: 650; }
       textarea { display: block; width: 100%; min-height: 150px; resize: vertical; padding: 14px; border: 1px solid #35415c; border-radius: 10px; background: #0b1020; color: inherit; font: inherit; line-height: 1.5; }
+      input[type="file"] { display: block; width: 100%; margin-top: 12px; color: #aab4ca; font: inherit; }
       button { margin-top: 14px; padding: 11px 18px; border: 0; border-radius: 9px; background: #7494ff; color: #10182d; font: inherit; font-weight: 750; cursor: pointer; }
       button:disabled { opacity: .55; cursor: wait; }
       button.secondary { margin-left: 8px; border: 1px solid #536387; background: transparent; color: #d3dcf1; }
@@ -50,7 +51,9 @@
         <form id="task-form">
           <label for="task">What should the team build?</label>
           <textarea id="task" minlength="10" maxlength="12000" required placeholder="Build a small Python URL shortener with input validation and tests..."></textarea>
-          <div class="hint">Keep requests focused. Generated files are returned below; test execution is limited to pytest.</div>
+          <label for="project-zip" style="margin-top: 16px">Or upload an existing source project (.zip)</label>
+          <input id="project-zip" type="file" accept=".zip,application/zip">
+          <div class="hint">ZIP limit: 10 MB, 100 UTF-8 text files, 2 MB unpacked. Secrets and common generated/dependency folders are rejected or skipped. Tests run with pytest only.</div>
           <button id="submit" type="submit">Run the team</button><button id="download" class="secondary" type="button" hidden>Download project ZIP</button><span id="status" role="status"></span>
         </form>
         <section id="results" aria-live="polite">
@@ -58,6 +61,7 @@
           <details><summary>QA report</summary><pre id="qa"></pre></details>
           <details><summary>Implementation summary</summary><pre id="implementation"></pre></details>
           <details><summary>Plan</summary><pre id="plan"></pre></details>
+          <details id="diff-panel" hidden><summary>Project changes</summary><pre id="diff"></pre></details>
           <div id="files"></div>
         </section>
       </section>
@@ -68,6 +72,7 @@
       const button = document.querySelector("#submit");
       const status = document.querySelector("#status");
       const download = document.querySelector("#download");
+      const upload = document.querySelector("#project-zip");
       const results = document.querySelector("#results");
       const setText = (selector, value) => { document.querySelector(selector).textContent = value || "No output."; };
       let generatedFiles = null;
@@ -79,15 +84,26 @@
         status.textContent = "Agents are working…";
         results.style.display = "none";
         try {
-          const response = await fetch("/api/run", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ task: document.querySelector("#task").value })
-          });
+          const task = document.querySelector("#task").value;
+          let response;
+          if (upload.files.length) {
+            const formData = new FormData();
+            formData.append("task", task);
+            formData.append("project_zip", upload.files[0]);
+            response = await fetch("/api/run-upload", { method: "POST", body: formData });
+          } else {
+            response = await fetch("/api/run", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ task })
+            });
+          }
           const data = await response.json();
           if (!response.ok) throw new Error(data.detail || "The workflow failed.");
           generatedFiles = data.files || {};
           for (const key of ["review", "qa", "implementation", "plan"]) setText(`#${key}`, data[key]);
+          document.querySelector("#diff").textContent = data.diff || "No project file changes.";
+          document.querySelector("#diff-panel").hidden = !data.diff;
           const files = document.querySelector("#files");
           files.replaceChildren();
           for (const [path, content] of Object.entries(data.files || {})) {
