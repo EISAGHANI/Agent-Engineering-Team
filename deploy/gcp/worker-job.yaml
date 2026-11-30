@@ -1,0 +1,28 @@
+apiVersion: run.googleapis.com/v1
+kind: Job
+metadata:
+  name: engineering-worker
+  annotations:
+    run.googleapis.com/launch-stage: BETA
+spec:
+  template:
+    spec:
+      taskCount: 1
+      parallelism: 1
+      template:
+        spec:
+          serviceAccountName: engineering-worker
+          maxRetries: 0
+          timeoutSeconds: 120
+          containers:
+            - image: REGION-docker.pkg.dev/PROJECT_ID/agent-team/worker:latest
+              sandboxLauncher: true
+              command:
+                - python
+              args:
+                - -m
+                - app.worker_job
+              resources:
+                limits:
+                  cpu: "1"
+                  memory: 1Gi

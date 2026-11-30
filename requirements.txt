@@ -1,0 +1,8 @@
+crewai>=1.8,<2
+fastapi>=0.115,<1
+google-auth>=2.40,<3
+google-cloud-storage>=3,<4
+httpx>=0.28,<1
+pydantic>=2.11,<3
+requests>=2.32,<3
+uvicorn[standard]>=0.34,<1

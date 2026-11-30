@@ -1,0 +1,45 @@
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: agent-engineering-api
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "0"
+        autoscaling.knative.dev/maxScale: "2"
+        run.googleapis.com/execution-environment: gen2
+    spec:
+      serviceAccountName: engineering-api
+      containerConcurrency: 1
+      timeoutSeconds: 900
+      containers:
+        - image: REGION-docker.pkg.dev/PROJECT_ID/agent-team/api:latest
+          ports:
+            - containerPort: 8080
+          resources:
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          env:
+            - name: WORKER_MODE
+              value: cloud_run_job
+            - name: WORKER_JOB_NAME
+              value: engineering-worker
+            - name: WORKER_TIMEOUT_SECONDS
+              value: "180"
+            - name: GCS_BUCKET
+              value: PROJECT_ID-agent-team-artifacts
+            - name: GOOGLE_CLOUD_PROJECT
+              value: PROJECT_ID
+            - name: GOOGLE_CLOUD_REGION
+              value: REGION
+            - name: LLM_MODEL
+              value: openai/llama-3.1-8b-instruct
+            - name: LLM_BASE_URL
+              value: https://YOUR_OPENAI_COMPATIBLE_ENDPOINT/v1
+            - name: LLM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: "1"
+                  name: llm-api-key

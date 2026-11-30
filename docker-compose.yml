@@ -1,0 +1,65 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    env_file: .env
+    environment:
+      WORKER_MODE: http
+      WORKER_URL: http://worker:8081
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - app-workspaces:/app/workspaces
+    networks:
+      - frontend
+      - worker-net
+    depends_on:
+      worker:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    cpus: 1.0
+    pids_limit: 128
+
+  worker:
+    build:
+      context: .
+      dockerfile: worker/Dockerfile
+    environment:
+      WORKER_TOKEN: ${WORKER_TOKEN:?Set a random WORKER_TOKEN in .env}
+      WORKER_PORT: 8081
+    expose:
+      - "8081"
+    networks:
+      - worker-net
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 768m
+    cpus: 1.0
+    pids_limit: 64
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  app-workspaces:
+
+networks:
+  frontend:
+  worker-net:
+    internal: true

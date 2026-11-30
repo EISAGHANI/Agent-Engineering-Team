@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0b1020">
+    <title>Agent Engineering Team</title>
+    <style>
+      :root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, sans-serif; background: #0b1020; color: #e8ecf5; }
+      * { box-sizing: border-box; }
+      body { margin: 0; min-height: 100vh; background: radial-gradient(ellipse at 70% 0%, #14254b 0, #0b1020 48%); }
+      main { max-width: 1040px; margin: auto; padding: 48px 24px 80px; }
+      .eyebrow { color: #8ca9ff; font-size: .75rem; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; }
+      h1 { margin: 12px 0; font-size: clamp(2.2rem, 6vw, 4rem); letter-spacing: -.05em; }
+      .intro { max-width: 720px; color: #aab4ca; font-size: 1.05rem; line-height: 1.7; }
+      .roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin: 28px 0; }
+      .role, .panel { border: 1px solid #29334b; border-radius: 14px; background: #11182a; }
+      .role { padding: 16px; }
+      .role strong { display: block; margin-bottom: 5px; font-size: .92rem; }
+      .role span { color: #9da9c0; font-size: .83rem; }
+      .panel { padding: 22px; }
+      label { display: block; margin-bottom: 10px; font-weight: 650; }
+      textarea { display: block; width: 100%; min-height: 150px; resize: vertical; padding: 14px; border: 1px solid #35415c; border-radius: 10px; background: #0b1020; color: inherit; font: inherit; line-height: 1.5; }
+      button { margin-top: 14px; padding: 11px 18px; border: 0; border-radius: 9px; background: #7494ff; color: #10182d; font: inherit; font-weight: 750; cursor: pointer; }
+      button:disabled { opacity: .55; cursor: wait; }
+      .hint, #status { color: #9da9c0; font-size: .85rem; }
+      #status { margin-left: 12px; }
+      #results { display: none; margin-top: 20px; }
+      details { border-top: 1px solid #29334b; padding: 14px 0; }
+      summary { cursor: pointer; font-weight: 650; }
+      pre { overflow: auto; max-height: 460px; padding: 14px; border-radius: 9px; background: #090d18; color: #d3dcf1; white-space: pre-wrap; overflow-wrap: anywhere; }
+      .file { margin-top: 10px; }
+      .notice { margin-top: 18px; color: #8793ab; font-size: .8rem; line-height: 1.6; }
+      @media (max-width: 560px) { main { padding: 32px 16px 56px; } .panel { padding: 16px; } }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="eyebrow">CrewAI · isolated test execution</div>
+      <h1>Your four-agent engineering team</h1>
+      <p class="intro">Describe a small software change. A Planner sets acceptance criteria, an Engineer writes project files, QA runs pytest in a resource-limited worker, and a Reviewer reports the result.</p>
+      <section class="roles" aria-label="Agent roles">
+        <div class="role"><strong>01 · Planner</strong><span>Scope and acceptance criteria</span></div>
+        <div class="role"><strong>02 · Engineer</strong><span>Writes isolated project files</span></div>
+        <div class="role"><strong>03 · QA</strong><span>Runs tests in the worker</span></div>
+        <div class="role"><strong>04 · Reviewer</strong><span>Checks evidence and gaps</span></div>
+      </section>
+      <section class="panel">
+        <form id="task-form">
+          <label for="task">What should the team build?</label>
+          <textarea id="task" minlength="10" maxlength="12000" required placeholder="Build a small Python URL shortener with input validation and tests..."></textarea>
+          <div class="hint">Keep requests focused. Generated files are returned below; test execution is limited to pytest.</div>
+          <button id="submit" type="submit">Run the team</button><span id="status" role="status"></span>
+        </form>
+        <section id="results" aria-live="polite">
+          <details open><summary>Reviewer verdict</summary><pre id="review"></pre></details>
+          <details><summary>QA report</summary><pre id="qa"></pre></details>
+          <details><summary>Implementation summary</summary><pre id="implementation"></pre></details>
+          <details><summary>Plan</summary><pre id="plan"></pre></details>
+          <div id="files"></div>
+        </section>
+      </section>
+      <p class="notice">Prototype: generated code is untrusted. Do not send secrets or production data. The worker drops Linux network syscalls for tests and has CPU, memory, process, and time limits; see SECURITY.md before deployment.</p>
+    </main>
+    <script>
+      const form = document.querySelector("#task-form");
+      const button = document.querySelector("#submit");
+      const status = document.querySelector("#status");
+      const results = document.querySelector("#results");
+      const setText = (selector, value) => { document.querySelector(selector).textContent = value || "No output."; };
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        button.disabled = true;
+        status.textContent = "Agents are working…";
+        results.style.display = "none";
+        try {
+          const response = await fetch("/api/run", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ task: document.querySelector("#task").value })
+          });
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.detail || "The workflow failed.");
+          for (const key of ["review", "qa", "implementation", "plan"]) setText(`#${key}`, data[key]);
+          const files = document.querySelector("#files");
+          files.replaceChildren();
+          for (const [path, content] of Object.entries(data.files || {})) {
+            const details = document.createElement("details");
+            details.className = "file";
+            const summary = document.createElement("summary");
+            summary.textContent = path;
+            const pre = document.createElement("pre");
+            pre.textContent = content;
+            details.append(summary, pre);
+            files.append(details);
+          }
+          status.textContent = `Completed · run ${data.run_id.slice(0, 8)}`;
+          results.style.display = "block";
+        } catch (error) {
+          status.textContent = error.message;
+        } finally {
+          button.disabled = false;
+        }
+      });
+    </script>
+  </body>
+</html>

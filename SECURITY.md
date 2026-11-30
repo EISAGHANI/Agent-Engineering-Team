@@ -1,0 +1,23 @@
+# Security notes
+
+This is a prototype for code generation and test execution. Treat user prompts, model output, generated files, test code, and LLM endpoints as untrusted. Do not send secrets, personal data, production data, or sensitive source code through the demo.
+
+## Isolation in this MVP
+
+- The API and test worker are separate containers. The worker runs as a non-root user, with a read-only root filesystem, a bounded `/tmp`, dropped capabilities, `no-new-privileges`, CPU/memory/PID limits, and no Docker socket or privileged mode.
+- Compose keeps the worker on an internal Docker network. The test process itself runs with a sanitized environment and a Linux seccomp filter that denies socket creation and network operations, plus CPU-time, output-file-size, and open-file limits. A fixed wall-clock timeout kills the process group.
+- The worker accepts only bounded file manifests and always invokes `python -m pytest`; it does not accept a shell command, install dependencies, or run the application as a service.
+- The GCP worker is a separate Cloud Run Job with no ingress. Its service account should have access only to the artifact bucket. The job enables Cloud Run's Preview sandbox launcher; each generated test run executes in an ephemeral Cloud Run sandbox with outbound traffic blocked and no access to the parent environment or metadata credentials.
+- The service and worker have explicit resource limits. The API's model provider still requires outbound access and may incur independent costs.
+
+These controls reduce risk; they do not make arbitrary generated code safe. Cloud Run sandboxes are Preview and share the Job's CPU/memory allocation; confirm availability and limits in your region before deployment. Do not remove the sandbox launcher or enable egress to work around failures. A container/job alone is not a substitute for a reviewed, hardened multi-tenant sandbox. The worker parent process handles task data and, in Cloud Run, uses a scoped service identity for GCS. Keep that identity narrowly scoped and use a dedicated bucket with lifecycle cleanup.
+
+## Before production
+
+1. Require authenticated access to the control service. Cloud Run should remain IAM-authenticated; do not grant `allUsers` `roles/run.invoker`. For local use, keep the published port bound to `127.0.0.1`.
+2. Use dedicated service accounts and a dedicated private GCS bucket. Grant the API only Cloud Run Job invocation, bucket object access, and the specific Secret Manager secret it needs. Grant the worker only access to its artifact bucket.
+3. Add quotas/rate limits and request-level authorization before multiple users share the service. Add request size, concurrency, and retention policies appropriate to your workload.
+4. Configure billing budgets/alerts and storage lifecycle deletion. Budgets alert; they are not a hard spend cap. Verify current prices, free-tier allowances, quotas, and regional availability before deploying.
+5. Pin/review dependency and base-image updates, scan images, and review generated patches before using them. Never automatically merge or deploy agent output.
+
+Report security issues privately to the repository owner rather than opening a public issue with exploit details.
