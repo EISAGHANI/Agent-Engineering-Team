@@ -9,6 +9,7 @@ This is a prototype for code generation and test execution. Treat user prompts, 
 - The worker accepts only bounded file manifests and always invokes `python -m pytest`; it does not accept a shell command, install dependencies, or run the application as a service.
 - ZIP uploads are size/file-count/expanded-size bounded, reject path traversal, duplicate paths, links, encrypted entries, binary/non-UTF-8 files, and common secret paths, and skip repository metadata and generated dependency/build folders. Project workspaces are deleted after each run.
 - Repository file content is still passed to the LLM when agents inspect it; file screening cannot eliminate prompt injection. Treat uploads as untrusted input and do not upload private code or secrets.
+- Repository URL import supports only public repositories hosted at the exact `github.com` or `gitlab.com` domains. It uses fixed HTTPS API/archive hosts, never invokes `git` or follows user-supplied redirect hosts, and enforces the same archive limits as ZIP upload. Private repositories and user credentials are not accepted.
 - The GCP worker is a separate Cloud Run Job with no ingress. Its service account should have access only to the artifact bucket. The job enables Cloud Run's Preview sandbox launcher; each generated test run executes in an ephemeral Cloud Run sandbox with outbound traffic blocked and no access to the parent environment or metadata credentials.
 - The service and worker have explicit resource limits. The API's model provider still requires outbound access and may incur independent costs.
 

@@ -135,3 +135,41 @@ def test_run_upload_rejects_archives_containing_secrets(monkeypatch, tmp_path) -
     assert response.status_code == 400
     assert "sensitive file path" in response.json()["detail"]
     assert list(tmp_path.iterdir()) == []
+
+
+def test_run_repository_uses_public_archive_and_existing_workspace(
+    monkeypatch, tmp_path
+) -> None:
+    monkeypatch.setenv("WORKSPACE_ROOT", str(tmp_path))
+
+    archive_buffer = BytesIO()
+    with ZipFile(archive_buffer, "w") as archive:
+        archive.writestr("app.py", "VALUE = 1\n")
+
+    def fake_download(repository_url):
+        assert repository_url == "https://github.com/acme/demo"
+        return archive_buffer.getvalue()
+
+    def fake_run(task, workspace, settings):
+        assert (workspace / "app.py").read_text(encoding="utf-8") == "VALUE = 1\n"
+        return {
+            "plan": "Plan",
+            "implementation": "Implemented",
+            "qa": "Tests passed",
+            "review": "Approved",
+            "summary": "Done",
+        }
+
+    monkeypatch.setattr(main, "fetch_public_repository_archive", fake_download)
+    monkeypatch.setattr(main, "run_engineering_crew", fake_run)
+    response = TestClient(main.app).post(
+        "/api/run-repository",
+        data={
+            "task": "Change the current app while preserving its existing structure.",
+            "repository_url": "https://github.com/acme/demo",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["files"] == {"app.py": "VALUE = 1\n"}
+    assert list(tmp_path.iterdir()) == []

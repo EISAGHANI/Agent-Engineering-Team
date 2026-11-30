@@ -22,6 +22,7 @@
       label { display: block; margin-bottom: 10px; font-weight: 650; }
       textarea { display: block; width: 100%; min-height: 150px; resize: vertical; padding: 14px; border: 1px solid #35415c; border-radius: 10px; background: #0b1020; color: inherit; font: inherit; line-height: 1.5; }
       input[type="file"] { display: block; width: 100%; margin-top: 12px; color: #aab4ca; font: inherit; }
+      input[type="url"] { display: block; width: 100%; margin-top: 8px; padding: 12px; border: 1px solid #35415c; border-radius: 9px; background: #0b1020; color: inherit; font: inherit; }
       button { margin-top: 14px; padding: 11px 18px; border: 0; border-radius: 9px; background: #7494ff; color: #10182d; font: inherit; font-weight: 750; cursor: pointer; }
       button:disabled { opacity: .55; cursor: wait; }
       button.secondary { margin-left: 8px; border: 1px solid #536387; background: transparent; color: #d3dcf1; }
@@ -53,7 +54,9 @@
           <textarea id="task" minlength="10" maxlength="12000" required placeholder="Build a small Python URL shortener with input validation and tests..."></textarea>
           <label for="project-zip" style="margin-top: 16px">Or upload an existing source project (.zip)</label>
           <input id="project-zip" type="file" accept=".zip,application/zip">
-          <div class="hint">ZIP limit: 10 MB, 100 UTF-8 text files, 2 MB unpacked. Secrets and common generated/dependency folders are rejected or skipped. Tests run with pytest only.</div>
+          <label for="repository-url" style="margin-top: 16px">Or use a public GitHub/GitLab repository</label>
+          <input id="repository-url" type="url" placeholder="https://github.com/owner/repository" autocomplete="url">
+          <div class="hint">ZIP limit: 10 MB, 100 UTF-8 text files, 2 MB unpacked. Public GitHub.com and GitLab.com only; private repos and credentials are not supported. Secrets and common generated/dependency folders are rejected or skipped. Tests run with pytest only.</div>
           <button id="submit" type="submit">Run the team</button><button id="download" class="secondary" type="button" hidden>Download project ZIP</button><span id="status" role="status"></span>
         </form>
         <section id="results" aria-live="polite">
@@ -73,6 +76,7 @@
       const status = document.querySelector("#status");
       const download = document.querySelector("#download");
       const upload = document.querySelector("#project-zip");
+      const repository = document.querySelector("#repository-url");
       const results = document.querySelector("#results");
       const setText = (selector, value) => { document.querySelector(selector).textContent = value || "No output."; };
       let generatedFiles = null;
@@ -86,11 +90,19 @@
         try {
           const task = document.querySelector("#task").value;
           let response;
+          if (upload.files.length && repository.value.trim()) {
+            throw new Error("Choose either a ZIP upload or a repository URL, not both.");
+          }
           if (upload.files.length) {
             const formData = new FormData();
             formData.append("task", task);
             formData.append("project_zip", upload.files[0]);
             response = await fetch("/api/run-upload", { method: "POST", body: formData });
+          } else if (repository.value.trim()) {
+            const formData = new URLSearchParams();
+            formData.append("task", task);
+            formData.append("repository_url", repository.value.trim());
+            response = await fetch("/api/run-repository", { method: "POST", body: formData });
           } else {
             response = await fetch("/api/run", {
               method: "POST",

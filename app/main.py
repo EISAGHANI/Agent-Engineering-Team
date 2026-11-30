@@ -6,6 +6,7 @@ import uuid
 from pathlib import Path
 from typing import Annotated
 
+import httpx
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 
@@ -14,6 +15,7 @@ from app.config import get_settings
 from app.crew import run_engineering_crew
 from app.files import validate_relative_path
 from app.project_archive import MAX_ARCHIVE_BYTES, extract_project_archive
+from app.repository_sources import fetch_public_repository_archive
 from app.schemas import ArchiveRequest, RunRequest
 
 app = FastAPI(
@@ -52,6 +54,25 @@ async def run_uploaded_project(
             status_code=413,
             detail=f"ZIP uploads may not exceed {MAX_ARCHIVE_BYTES} bytes.",
         )
+    return await _run_task(task, archive_bytes)
+
+
+@app.post("/api/run-repository")
+async def run_repository_project(
+    task: Annotated[str, Form(min_length=10, max_length=12_000)],
+    repository_url: Annotated[str, Form(min_length=1, max_length=2_000)],
+) -> dict:
+    try:
+        archive_bytes = await asyncio.to_thread(
+            fetch_public_repository_archive, repository_url
+        )
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except httpx.HTTPError:
+        logger.exception("Repository archive download failed")
+        raise HTTPException(
+            status_code=502, detail="Could not download the public repository."
+        ) from None
     return await _run_task(task, archive_bytes)
 
 
