@@ -146,9 +146,15 @@ def test_run_repository_uses_public_archive_and_existing_workspace(
     with ZipFile(archive_buffer, "w") as archive:
         archive.writestr("app.py", "VALUE = 1\n")
 
-    def fake_download(repository_url):
+    def fake_download(repository_url, settings):
         assert repository_url == "https://github.com/acme/demo"
-        return archive_buffer.getvalue()
+        return archive_buffer.getvalue(), {
+            "repository_url": repository_url,
+            "owner": "acme",
+            "repository": "demo",
+            "base_branch": "main",
+            "base_sha": "a" * 40,
+        }
 
     def fake_run(task, workspace, settings):
         assert (workspace / "app.py").read_text(encoding="utf-8") == "VALUE = 1\n"
@@ -160,7 +166,7 @@ def test_run_repository_uses_public_archive_and_existing_workspace(
             "summary": "Done",
         }
 
-    monkeypatch.setattr(main, "fetch_public_repository_archive", fake_download)
+    monkeypatch.setattr(main, "fetch_github_repository", fake_download)
     monkeypatch.setattr(main, "run_engineering_crew", fake_run)
     response = TestClient(main.app).post(
         "/api/run-repository",
@@ -172,4 +178,52 @@ def test_run_repository_uses_public_archive_and_existing_workspace(
 
     assert response.status_code == 200
     assert response.json()["files"] == {"app.py": "VALUE = 1\n"}
+    assert response.json()["source_repository"]["base_sha"] == "a" * 40
     assert list(tmp_path.iterdir()) == []
+
+
+def test_publish_pr_returns_draft_pr_link(monkeypatch) -> None:
+    monkeypatch.setattr(
+        main,
+        "create_draft_pull_request",
+        lambda *args: {
+            "url": "https://github.com/acme/demo/pull/42",
+            "number": "42",
+            "branch": "agent-engineering/abc123",
+        },
+    )
+
+    response = TestClient(main.app).post(
+        "/api/publish-pr",
+        json={
+            "repository_url": "https://github.com/acme/demo",
+            "base_branch": "main",
+            "base_sha": "a" * 40,
+            "task": "Change the current application behavior.",
+            "files": {"app.py": "VALUE = 2\n"},
+            "test_summary": "Tests passed",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["number"] == "42"
+
+
+def test_publish_pr_returns_conflict_if_base_changed(monkeypatch) -> None:
+    def stale(*args):
+        raise main.StaleBaseBranchError("Base branch moved.")
+
+    monkeypatch.setattr(main, "create_draft_pull_request", stale)
+
+    response = TestClient(main.app).post(
+        "/api/publish-pr",
+        json={
+            "repository_url": "https://github.com/acme/demo",
+            "base_branch": "main",
+            "base_sha": "a" * 40,
+            "task": "Change the current application behavior.",
+            "files": {"app.py": "VALUE = 2\n"},
+        },
+    )
+
+    assert response.status_code == 409

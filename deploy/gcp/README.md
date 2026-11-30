@@ -23,7 +23,7 @@ gcloud config set project $PROJECT_ID
 gcloud services enable run.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com storage.googleapis.com secretmanager.googleapis.com
 ```
 
-Create a Docker Artifact Registry repository, a private artifact bucket, two service accounts, and an API key secret. Use unique names if these already exist:
+Create a Docker Artifact Registry repository, a private artifact bucket, two service accounts, and the required API key secret. If enabling GitHub App publishing, also create a `github-app-private-key` secret. Use unique names if these already exist:
 
 ```powershell
 gcloud artifacts repositories create agent-team --repository-format=docker --location=$REGION
@@ -33,6 +33,9 @@ gcloud iam service-accounts create engineering-api
 gcloud iam service-accounts create engineering-worker
 gcloud secrets create llm-api-key --replication-policy=automatic
 gcloud secrets versions add llm-api-key --data-file=llm-api-key.txt
+# Optional GitHub App integration:
+gcloud secrets create github-app-private-key --replication-policy=automatic
+gcloud secrets versions add github-app-private-key --data-file=github-app-private-key.pem
 ```
 
 `llm-api-key.txt` is a local secret file; never commit it. The sample pins secret version `1`; update the service YAML when rotating the key. The API identity invokes the named job with per-execution object-URI overrides and accesses the private bucket. The worker identity accesses the bucket but cannot invoke jobs. The API identity may read the model key secret:
@@ -44,6 +47,8 @@ gcloud iam roles create engineering_worker_executor --project=$PROJECT_ID --titl
 gcloud storage buckets add-iam-policy-binding "gs://$PROJECT_ID-agent-team-artifacts" --member="serviceAccount:$API_SA" --role=roles/storage.objectUser
 gcloud storage buckets add-iam-policy-binding "gs://$PROJECT_ID-agent-team-artifacts" --member="serviceAccount:$WORKER_SA" --role=roles/storage.objectUser
 gcloud secrets add-iam-policy-binding llm-api-key --member="serviceAccount:$API_SA" --role=roles/secretmanager.secretAccessor
+# Optional if using GitHub App:
+gcloud secrets add-iam-policy-binding github-app-private-key --member="serviceAccount:$API_SA" --role=roles/secretmanager.secretAccessor
 ```
 
 Build both images from the repository root:
@@ -55,7 +60,7 @@ gcloud builds submit --tag $API_IMAGE --file Dockerfile .
 gcloud builds submit --tag $WORKER_IMAGE --file worker/Dockerfile .
 ```
 
-Edit `worker-job.yaml` and `service.yaml`: replace the project, region, bucket, and image placeholders; choose an OpenAI-compatible endpoint/model; confirm the secret name. The default local Ollama endpoint is not reachable by Cloud Run. If the model provider charges for inference, that charge is separate from Cloud Run.
+Edit `worker-job.yaml` and `service.yaml`: replace the project, region, bucket, and image placeholders; choose an OpenAI-compatible endpoint/model; confirm the secret names. To enable private GitHub imports and draft PRs, create and install a GitHub App with only Contents read/write and Pull requests read/write permissions, then add the App ID, installation ID, and Secret Manager key reference to the service container's environment. Keep those settings out of version control; see [GitHub App setup](../../docs/github-app.md). The default local Ollama endpoint is not reachable by Cloud Run. If the model provider charges for inference, that charge is separate from Cloud Run.
 
 Deploy the Job before the service:
 

@@ -16,6 +16,17 @@ class Settings:
     google_cloud_project: str
     google_cloud_region: str
     workspace_root: str
+    github_app_id: str
+    github_app_private_key: str
+    github_app_installation_id: str
+
+    @property
+    def github_app_configured(self) -> bool:
+        return bool(
+            self.github_app_id
+            and self.github_app_private_key
+            and self.github_app_installation_id
+        )
 
 
 def get_settings() -> Settings:
@@ -32,4 +43,7 @@ def get_settings() -> Settings:
         google_cloud_project=os.getenv("GOOGLE_CLOUD_PROJECT", ""),
         google_cloud_region=os.getenv("GOOGLE_CLOUD_REGION", "us-central1"),
         workspace_root=os.getenv("WORKSPACE_ROOT", "/app/workspaces"),
+        github_app_id=os.getenv("GITHUB_APP_ID", ""),
+        github_app_private_key=os.getenv("GITHUB_APP_PRIVATE_KEY", ""),
+        github_app_installation_id=os.getenv("GITHUB_APP_INSTALLATION_ID", ""),
     )

@@ -56,8 +56,8 @@
           <input id="project-zip" type="file" accept=".zip,application/zip">
           <label for="repository-url" style="margin-top: 16px">Or use a public GitHub/GitLab repository</label>
           <input id="repository-url" type="url" placeholder="https://github.com/owner/repository" autocomplete="url">
-          <div class="hint">ZIP limit: 10 MB, 100 UTF-8 text files, 2 MB unpacked. Public GitHub.com and GitLab.com only; private repos and credentials are not supported. Secrets and common generated/dependency folders are rejected or skipped. Tests run with pytest only.</div>
-          <button id="submit" type="submit">Run the team</button><button id="download" class="secondary" type="button" hidden>Download project ZIP</button><span id="status" role="status"></span>
+          <div class="hint">ZIP limit: 10 MB, 100 UTF-8 text files, 2 MB unpacked. Public GitHub/GitLab imports work without setup; private GitHub access and draft PR creation need an installed GitHub App. Secrets and common generated/dependency folders are rejected or skipped. Tests run with pytest only.</div>
+          <button id="submit" type="submit">Run the team</button><button id="download" class="secondary" type="button" hidden>Download project ZIP</button><button id="publish-pr" class="secondary" type="button" hidden>Create draft PR</button><span id="status" role="status"></span><span id="pr-result"></span>
         </form>
         <section id="results" aria-live="polite">
           <details open><summary>Reviewer verdict</summary><pre id="review"></pre></details>
@@ -75,20 +75,29 @@
       const button = document.querySelector("#submit");
       const status = document.querySelector("#status");
       const download = document.querySelector("#download");
+      const publishPr = document.querySelector("#publish-pr");
+      const prResult = document.querySelector("#pr-result");
       const upload = document.querySelector("#project-zip");
       const repository = document.querySelector("#repository-url");
       const results = document.querySelector("#results");
       const setText = (selector, value) => { document.querySelector(selector).textContent = value || "No output."; };
       let generatedFiles = null;
+      let sourceRepository = null;
+      let currentTask = "";
+      let qaReport = "";
       form.addEventListener("submit", async (event) => {
         event.preventDefault();
         button.disabled = true;
         download.hidden = true;
+        publishPr.hidden = true;
+        prResult.replaceChildren();
         generatedFiles = null;
+        sourceRepository = null;
         status.textContent = "Agents are working…";
         results.style.display = "none";
         try {
           const task = document.querySelector("#task").value;
+          currentTask = task;
           let response;
           if (upload.files.length && repository.value.trim()) {
             throw new Error("Choose either a ZIP upload or a repository URL, not both.");
@@ -113,6 +122,8 @@
           const data = await response.json();
           if (!response.ok) throw new Error(data.detail || "The workflow failed.");
           generatedFiles = data.files || {};
+          sourceRepository = data.source_repository || null;
+          qaReport = data.qa || "";
           for (const key of ["review", "qa", "implementation", "plan"]) setText(`#${key}`, data[key]);
           document.querySelector("#diff").textContent = data.diff || "No project file changes.";
           document.querySelector("#diff-panel").hidden = !data.diff;
@@ -130,6 +141,11 @@
           }
           status.textContent = `Completed · run ${data.run_id.slice(0, 8)}`;
           download.hidden = Object.keys(generatedFiles).length === 0;
+          publishPr.hidden = !(
+            sourceRepository &&
+            sourceRepository.can_publish_pr &&
+            data.diff
+          );
           results.style.display = "block";
         } catch (error) {
           status.textContent = error.message;
@@ -162,6 +178,43 @@
           status.textContent = error.message;
         } finally {
           download.disabled = false;
+        }
+      });
+      publishPr.addEventListener("click", async () => {
+        if (!generatedFiles || !sourceRepository) return;
+        publishPr.disabled = true;
+        status.textContent = "Creating a draft PR on a new branch…";
+        try {
+          const response = await fetch("/api/publish-pr", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              repository_url: sourceRepository.repository_url,
+              base_branch: sourceRepository.base_branch,
+              base_sha: sourceRepository.base_sha,
+              task: currentTask,
+              files: generatedFiles,
+              test_summary: qaReport
+            })
+          });
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.detail || "Could not create the draft PR.");
+          const url = new URL(data.url);
+          if (url.protocol !== "https:" || url.hostname !== "github.com") {
+            throw new Error("GitHub returned an unexpected pull request URL.");
+          }
+          const link = document.createElement("a");
+          link.href = url.href;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          link.textContent = `Open draft PR #${data.number}`;
+          prResult.replaceChildren(document.createTextNode(" "), link);
+          status.textContent = `Draft PR created on ${data.branch}.`;
+          publishPr.hidden = true;
+        } catch (error) {
+          status.textContent = error.message;
+        } finally {
+          publishPr.disabled = false;
         }
       });
     </script>

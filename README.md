@@ -7,7 +7,7 @@ A runnable MVP for a four-agent software workflow: Planner/Requirements, Softwar
 - CrewAI agents run sequentially and share a scoped, temporary project workspace.
 - The Engineer can write bounded text files only; traversal paths and common secret paths are rejected.
 - Upload an existing `.zip` source project with a task to have the Engineer inspect and modify its files in place. The upload is limited to 10 MB compressed, 100 files, and 2 MB of UTF-8 text; `.git`, dependency/build/cache folders are skipped, and common secret files and symlinks are rejected. The workspace is temporary and the API returns the resulting project, a diff, and a ZIP download. Repository files are treated as untrusted input; do not include private source or secrets.
-- Alternatively, enter a public GitHub.com or GitLab.com repository URL. The app downloads its default-branch archive over HTTPS and applies the same ZIP validation. Private repositories, self-hosted GitLab, and authenticated Git access are not supported; no credentials or repository tokens are forwarded. GitHub's unauthenticated API rate limit may also limit imports.
+- Enter a public GitHub.com or GitLab.com repository URL to import its default branch. Configure a GitHub App to additionally import private GitHub repositories and create a draft PR containing the generated changes. The PR is always on a new branch and targets the original branch; the app never merges or writes directly to the base branch. See [GitHub App setup](docs/github-app.md).
 - QA has one tool: run `pytest -q` in the isolated worker. It cannot ask the worker to execute arbitrary shell commands.
 - In local Compose, the Linux test process runs with network syscalls denied by seccomp, sanitized environment variables, CPU/file-size/file-descriptor limits, and container-level CPU, memory, process, and wall-clock limits. The GCP job uses Cloud Run sandboxes to execute generated tests with outbound networking blocked and without access to parent environment variables or metadata credentials.
 - Docker Compose runs the API and worker as non-root, drops Linux capabilities, keeps the worker on an internal network, and does not mount the Docker socket or use privileged mode.
@@ -41,7 +41,7 @@ Requirements: Docker Desktop with Compose, Python 3.12 for local tests, and [Oll
 
    Open [http://localhost:8080](http://localhost:8080). The API documentation is at [http://localhost:8080/docs](http://localhost:8080/docs). Stop with `Ctrl+C`; remove containers with `docker compose down`.
 
-The UI accepts a focused software request, then displays each role's report and generated files. Use **Download project ZIP** to export a safe, bounded archive of the generated project. The worker currently tests Python projects with pytest; it does not install generated dependencies or run user-selected commands.
+The UI accepts a focused software request, then displays each role's report and generated files. Use **Download project ZIP** to export a safe, bounded archive of the generated project. For a GitHub repository import with the App configured, choose **Create draft PR** to publish reviewed changes on an isolated branch. The worker currently tests Python projects with pytest; it does not install generated dependencies or run user-selected commands.
 
 ## Run checks locally
 

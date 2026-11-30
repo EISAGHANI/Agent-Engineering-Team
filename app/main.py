@@ -14,9 +14,17 @@ from app.archives import create_project_archive
 from app.config import get_settings
 from app.crew import run_engineering_crew
 from app.files import validate_relative_path
+from app.github_app import (
+    StaleBaseBranchError,
+    create_draft_pull_request,
+    fetch_github_repository,
+)
 from app.project_archive import MAX_ARCHIVE_BYTES, extract_project_archive
-from app.repository_sources import fetch_public_repository_archive
-from app.schemas import ArchiveRequest, RunRequest
+from app.repository_sources import (
+    fetch_public_repository_archive,
+    parse_public_repository_url,
+)
+from app.schemas import ArchiveRequest, PublishPullRequest, RunRequest
 
 app = FastAPI(
     title="Agent Engineering Team",
@@ -63,9 +71,16 @@ async def run_repository_project(
     repository_url: Annotated[str, Form(min_length=1, max_length=2_000)],
 ) -> dict:
     try:
-        archive_bytes = await asyncio.to_thread(
-            fetch_public_repository_archive, repository_url
-        )
+        provider, _ = parse_public_repository_url(repository_url)
+        if provider == "github":
+            archive_bytes, source_repository = await asyncio.to_thread(
+                fetch_github_repository, repository_url, get_settings()
+            )
+        else:
+            archive_bytes = await asyncio.to_thread(
+                fetch_public_repository_archive, repository_url
+            )
+            source_repository = None
     except (TypeError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except httpx.HTTPError:
@@ -73,10 +88,16 @@ async def run_repository_project(
         raise HTTPException(
             status_code=502, detail="Could not download the public repository."
         ) from None
-    return await _run_task(task, archive_bytes)
+    if source_repository:
+        source_repository["can_publish_pr"] = get_settings().github_app_configured
+    return await _run_task(task, archive_bytes, source_repository)
 
 
-async def _run_task(task: str, archive_bytes: bytes | None = None) -> dict:
+async def _run_task(
+    task: str,
+    archive_bytes: bytes | None = None,
+    source_repository: dict[str, str | bool] | None = None,
+) -> dict:
     settings = get_settings()
     run_id = uuid.uuid4().hex
     workspace_root = Path(settings.workspace_root)
@@ -99,13 +120,44 @@ async def _run_task(task: str, archive_bytes: bytes | None = None) -> dict:
                     validate_relative_path(relative)
                     files[relative] = item.read_text(encoding="utf-8")
             diff = _project_diff(original_files, files)
-            return {"run_id": run_id, **result, "files": files, "diff": diff}
+            return {
+                "run_id": run_id,
+                **result,
+                "files": files,
+                "diff": diff,
+                "source_repository": source_repository,
+            }
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception:
         logger.exception("Engineering workflow failed")
         raise HTTPException(
             status_code=502, detail="Engineering workflow failed."
+        ) from None
+
+
+@app.post("/api/publish-pr")
+async def publish_draft_pull_request(request: PublishPullRequest) -> dict[str, str]:
+    try:
+        result = await asyncio.to_thread(
+            create_draft_pull_request,
+            get_settings(),
+            request.repository_url,
+            request.base_branch,
+            request.base_sha,
+            request.task,
+            request.files,
+            request.test_summary,
+        )
+        return result
+    except StaleBaseBranchError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        logger.exception("Draft pull request creation failed")
+        raise HTTPException(
+            status_code=502, detail="Could not create the draft pull request."
         ) from None
 
 
